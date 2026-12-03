@@ -20,7 +20,7 @@ class UpdateInfo {
 /// التحديث التلقائي: يقرأ آخر إصدار من مستودع الإصدارات على GitHub،
 /// ولو رقمه أكبر من النسخة المتثبتة ينزّل الـ APK ويفتح شاشة التثبيت.
 class Updater {
-  static const repo = String.fromEnvironment('UPDATE_REPO', defaultValue: 'starrnightt2030-oss/mozakaraty-releases');
+  static const repo = String.fromEnvironment('UPDATE_REPO', defaultValue: 'starrnightt2030-oss/mozakaraty');
 
   static Future<String> currentVersion() async {
     final p = await PackageInfo.fromPlatform();

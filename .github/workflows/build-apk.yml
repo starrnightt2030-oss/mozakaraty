@@ -59,7 +59,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
-          REPO: ${{ vars.UPDATE_REPO || 'starrnightt2030-oss/mozakaraty-releases' }}
+          REPO: ${{ vars.UPDATE_REPO || github.repository }}
         run: |
           VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
           TAG="v$VER+${{ github.run_number }}"

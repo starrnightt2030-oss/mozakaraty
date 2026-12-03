@@ -65,7 +65,7 @@ Future<AppState> _seed() async {
     }
   }
   await db.importStudents(rows);
-  await st.setTeacherName('محمد الدولي');
+  await st.setTeacherName('أحمد سامي');
   await st.setPin('1234');
   await st.reload();
   final mine = st.allGroups.where((g) => g.grade == 1 && ['ديزل', 'لحام وقطع بالغاز 1', 'تركيبات كهربية 1', 'بناء سفن'].contains(g.spec) || g.grade == 2 && g.spec == 'فيبرجلاس');
