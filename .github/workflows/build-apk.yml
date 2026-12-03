@@ -37,15 +37,21 @@ jobs:
       - name: Restore signing key
         env:
           KEYSTORE_B64: ${{ secrets.MOZ_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.MOZ_KEYSTORE_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            # إزالة أي مسافات أو أسطر زيادة دخلت مع النسخ
+            echo "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/release.jks"
+            PASS=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d ' \r\n\t')
+            echo "::add-mask::$PASS"
+            keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$PASS" -alias mozakaraty > /dev/null \
+              || { echo "::error::Signing key or password secret is wrong"; exit 1; }
             echo "MOZ_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "MOZ_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
           fi
 
       - name: Build release APK
         env:
-          MOZ_KEYSTORE_PASSWORD: ${{ secrets.MOZ_KEYSTORE_PASSWORD }}
           MOZ_KEY_ALIAS: mozakaraty
         run: flutter build apk --release --build-number=${{ github.run_number }}
 
