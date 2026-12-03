@@ -1,0 +1,58 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.1"
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze & test
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter test
+
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.MOZ_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "MOZ_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build release APK
+        env:
+          MOZ_KEYSTORE_PASSWORD: ${{ secrets.MOZ_KEYSTORE_PASSWORD }}
+          MOZ_KEY_ALIAS: mozakaraty
+        run: flutter build apk --release
+
+      - name: Rename APK
+        run: |
+          VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          cp build/app/outputs/flutter-apk/app-release.apk "mozakaraty-$VER.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mozakaraty-apk
+          path: mozakaraty-*.apk
+          retention-days: 90
