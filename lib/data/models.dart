@@ -52,7 +52,7 @@ class Student {
         name: m['name'] as String,
         spec: m['specialization'] as String,
         grade: m['grade'] as int,
-        norm: (m['name_norm'] as String?) ?? Ar.normalize(m['name'] as String),
+        norm: Ar.normalize(m['name'] as String),
       );
 }
 

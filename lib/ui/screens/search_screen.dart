@@ -1,11 +1,12 @@
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../core/arabic.dart';
 import '../../core/sound.dart';
 import '../../core/theme.dart';
+import '../../data/models.dart';
+import '../../services/voice.dart';
 import '../../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/student_tile.dart';
@@ -23,10 +24,8 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final q = TextEditingController();
   final focus = FocusNode();
-  final speech = SpeechToText();
   bool listening = false;
-  bool speechReady = false;
-  String? localeId;
+  List<String> heard = []; // احتمالات الصوت، فاضية = بحث بالكتابة
   SearchFilter filter = SearchFilter.all;
   int? grade;
 
@@ -44,83 +43,76 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
-    speech.cancel();
     q.dispose();
     focus.dispose();
     super.dispose();
   }
 
-  Future<bool> _initSpeech() async {
-    if (speechReady) return true;
-    try {
-      speechReady = await speech.initialize(
-        onStatus: (s) {
-          if ((s == 'done' || s == 'notListening') && mounted) setState(() => listening = false);
-        },
-        onError: (e) {
-          if (mounted) setState(() => listening = false);
-        },
-      );
-      if (speechReady) {
-        final locales = await speech.locales();
-        final ar = locales.where((l) => l.localeId.toLowerCase().startsWith('ar')).toList();
-        localeId = (ar.where((l) => l.localeId.contains('EG')).firstOrNull ?? ar.firstOrNull)?.localeId ?? 'ar_EG';
-      }
-    } catch (_) {
-      speechReady = false;
-    }
-    return speechReady;
-  }
-
   Future<void> _listen() async {
-    if (listening) {
-      await speech.stop();
-      setState(() => listening = false);
-      return;
-    }
-    if (!await _initSpeech()) {
-      if (mounted) {
-        toast(context, 'البحث الصوتي غير متاح على الجهاز ده أو محتاج إذن الميكروفون', type: ToastType.warning);
-      }
-      return;
-    }
+    if (listening) return;
+    focus.unfocus();
     Sfx.tap();
     setState(() => listening = true);
-    await speech.listen(
-      onResult: (r) {
-        setState(() {
-          q.text = r.recognizedWords;
-          q.selection = TextSelection.collapsed(offset: q.text.length);
-          if (r.finalResult) listening = false;
-        });
-      },
-      listenOptions: SpeechListenOptions(
-        localeId: localeId,
-        partialResults: true,
-        listenFor: const Duration(seconds: 10),
-        pauseFor: const Duration(seconds: 3),
-        cancelOnError: true,
-      ),
-    );
+    final alts = await Voice.listen();
+    if (!mounted) return;
+    setState(() => listening = false);
+    if (alts == null) {
+      toast(context, 'البحث الصوتي محتاج تطبيق Google على الموبايل', type: ToastType.warning);
+      return;
+    }
+    if (alts.isEmpty) {
+      toast(context, 'مسمعتش اسم، اضغط على الميكروفون وجرّب تاني', type: ToastType.info);
+      return;
+    }
+    setState(() {
+      heard = alts;
+      q.text = alts.first;
+      q.selection = TextSelection.collapsed(offset: q.text.length);
+    });
+    // لو طالب واحد بس طلع، افتحه على طول
+    final st = context.read<AppState>();
+    final res = _voiceResults(st.students.where(_passesFilters).toList());
+    if (res.length == 1) {
+      Sfx.success();
+      Navigator.push(context, MaterialPageRoute(builder: (_) => StudentScreen(studentId: res.first.student.id)));
+    }
+  }
+
+  bool _passesFilters(StudentSummary s) {
+    if (grade != null && s.student.grade != grade) return false;
+    return switch (filter) {
+      SearchFilter.debt => s.remaining > 0.001,
+      SearchFilter.notReceived => s.hasBooking && s.received < s.booked,
+      SearchFilter.notBooked => !s.hasBooking,
+      SearchFilter.all => true,
+    };
+  }
+
+  /// نتايج الصوت: أقرب الأسماء لأي احتمال اتسمع، الأقرب الأول.
+  List<StudentSummary> _voiceResults(List<StudentSummary> pool) {
+    final scored = <(StudentSummary, double)>[];
+    for (final s in pool) {
+      var best = 0.0;
+      for (final h in heard) {
+        final v = Ar.fuzzyScore(s.student.norm, h);
+        if (v > best) best = v;
+      }
+      if (best > 0) scored.add((s, best));
+    }
+    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    if (scored.isEmpty) return [];
+    // نخلي بس الأقرب لو في فرق واضح
+    final top = scored.first.$2;
+    return scored.where((e) => e.$2 >= top - 1.2).map((e) => e.$1).toList();
   }
 
   @override
   Widget build(BuildContext context) {
     final st = context.watch<AppState>();
-    final query = q.text;
-    var list = st.students.where((s) {
-      if (grade != null && s.student.grade != grade) return false;
-      switch (filter) {
-        case SearchFilter.debt:
-          if (s.remaining <= 0.001) return false;
-        case SearchFilter.notReceived:
-          if (!(s.hasBooking && s.received < s.booked)) return false;
-        case SearchFilter.notBooked:
-          if (s.hasBooking) return false;
-        case SearchFilter.all:
-      }
-      return Ar.matches(s.student.norm, query);
-    }).toList();
+    final pool = st.students.where(_passesFilters).toList();
+    var list = heard.isNotEmpty
+        ? _voiceResults(pool)
+        : pool.where((s) => Ar.matches(s.student.norm, q.text)).toList();
     final total = list.length;
     if (list.length > 200) list = list.sublist(0, 200);
 
@@ -135,13 +127,22 @@ class _SearchScreenState extends State<SearchScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('البحث عن طالب')),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: FloatingActionButton.large(
+        heroTag: 'voice',
+        backgroundColor: AppColors.gold,
+        foregroundColor: AppColors.navyDark,
+        tooltip: 'بحث بالصوت',
+        onPressed: _listen,
+        child: const Icon(Icons.mic_rounded, size: 42),
+      ),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: TextField(
             controller: q,
             focusNode: focus,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() => heard = []),
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
               hintText: 'اكتب اسم الطالب أو جزء منه...',
@@ -149,7 +150,10 @@ class _SearchScreenState extends State<SearchScreen> {
               suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (q.text.isNotEmpty)
                   IconButton(
-                      onPressed: () => setState(() => q.clear()), icon: const Icon(Icons.close_rounded)),
+                      onPressed: () => setState(() {
+                        q.clear();
+                        heard = [];
+                      }), icon: const Icon(Icons.close_rounded)),
                 IconButton(
                   onPressed: _listen,
                   tooltip: 'بحث بالصوت',
@@ -163,16 +167,20 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
         ),
-        if (listening)
+        if (heard.isNotEmpty)
           Container(
-            margin: const EdgeInsets.symmetric(horizontal: 16),
-            padding: const EdgeInsets.all(10),
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
             decoration: BoxDecoration(
-                color: AppColors.red.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-            child: const Row(children: [
-              Icon(Icons.mic_rounded, color: AppColors.red),
-              SizedBox(width: 8),
-              Text('بسمعك... قول اسم الطالب', style: TextStyle(fontWeight: FontWeight.w700)),
+                color: AppColors.gold.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              const Icon(Icons.record_voice_over_rounded, color: AppColors.gold),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('سمعت: "${heard.first}"',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+              TextButton.icon(onPressed: _listen, icon: const Icon(Icons.mic_rounded), label: const Text('قول تاني')),
             ]),
           ).animate().fadeIn(),
         SizedBox(
@@ -211,10 +219,15 @@ class _SearchScreenState extends State<SearchScreen> {
                   title: 'لسه مختارتش مجموعاتك',
                   subtitle: 'من الإعدادات ← مجموعاتي، اختار التخصصات اللي بتدرّس لها')
               : list.isEmpty
-                  ? const EmptyState(icon: Icons.person_search_rounded, title: 'مفيش طالب بالاسم ده')
+                  ? EmptyState(
+                      icon: Icons.person_search_rounded,
+                      title: heard.isEmpty ? 'مفيش طالب بالاسم ده' : 'ملقتش اسم قريب من اللي اتقال',
+                      subtitle: heard.isEmpty
+                          ? null
+                          : 'اتأكد إن مجموعة الطالب مختارة في الإعدادات، أو قول الاسم الأول واسم الأب بس')
                   : ListView.separated(
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 130),
                       itemCount: list.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (c, i) => StudentTile(

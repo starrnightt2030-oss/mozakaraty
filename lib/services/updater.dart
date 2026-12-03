@@ -23,8 +23,12 @@ class Updater {
   static const repo = String.fromEnvironment('UPDATE_REPO', defaultValue: 'starrnightt2030-oss/mozakaraty');
 
   static Future<String> currentVersion() async {
-    final p = await PackageInfo.fromPlatform();
-    return '${p.version} (${p.buildNumber})';
+    try {
+      final p = await PackageInfo.fromPlatform();
+      return '${p.version} (${p.buildNumber})';
+    } catch (_) {
+      return '—';
+    }
   }
 
   static Future<UpdateInfo?> check() async {
