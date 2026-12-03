@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/updater.dart';
 import 'dashboard_screen.dart';
 import 'groups_screen.dart';
 import 'reports_screen.dart';
@@ -17,6 +18,14 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int index = 0;
   bool startVoice = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) Updater.autoCheck(context);
+    });
+  }
 
   void go(int i, {bool voice = false}) => setState(() {
         index = i;

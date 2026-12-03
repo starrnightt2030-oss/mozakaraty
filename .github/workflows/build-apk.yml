@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -44,12 +47,24 @@ jobs:
         env:
           MOZ_KEYSTORE_PASSWORD: ${{ secrets.MOZ_KEYSTORE_PASSWORD }}
           MOZ_KEY_ALIAS: mozakaraty
-        run: flutter build apk --release
+        run: flutter build apk --release --build-number=${{ github.run_number }}
 
       - name: Rename APK
         run: |
           VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
           cp build/app/outputs/flutter-apk/app-release.apk "mozakaraty-$VER.apk"
+
+      - name: Publish update for the app
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
+          REPO: ${{ vars.UPDATE_REPO || 'starrnightt2030-oss/mozakaraty-releases' }}
+        run: |
+          VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          TAG="v$VER+${{ github.run_number }}"
+          git log -1 --pretty=%B | grep -v -e '^Co-Authored-By' -e '^Claude-Session' > notes.txt
+          gh release create "$TAG" mozakaraty-*.apk -R "$REPO" --title "مذكراتي $VER (${{ github.run_number }})" --notes-file notes.txt
 
       - uses: actions/upload-artifact@v4
         with:

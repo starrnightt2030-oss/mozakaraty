@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/arabic.dart';
 import '../../core/theme.dart';
 import '../../data/db.dart';
+import '../../services/updater.dart';
 import '../../state/app_state.dart';
 import '../widgets/common.dart';
 import 'expenses_screen.dart';
@@ -124,6 +125,27 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'هيستبدل كل البيانات الحالية', onTap: () => _restore(context)),
           ]),
         ),
+        const SectionTitle('التحديثات'),
+        Card(
+          child: FutureBuilder<String>(
+            future: Updater.currentVersion(),
+            builder: (c, v) => tile(Icons.system_update_rounded, AppColors.green, 'التحقق من وجود تحديث',
+                subtitle: 'النسخة الحالية: ${v.data ?? '...'}', onTap: () async {
+              toast(context, 'جاري البحث عن تحديث...', type: ToastType.info);
+              try {
+                final u = await Updater.check();
+                if (!context.mounted) return;
+                if (u == null) {
+                  toast(context, 'عندك آخر نسخة 👍');
+                } else {
+                  await Updater.prompt(context, u);
+                }
+              } catch (_) {
+                if (context.mounted) toast(context, 'تأكد من الاتصال بالإنترنت', type: ToastType.error);
+              }
+            }),
+          ),
+        ),
         const SectionTitle('منطقة الخطر'),
         Card(
           child: tile(Icons.delete_forever_rounded, AppColors.red, 'إعادة ضبط التطبيق بالكامل',
@@ -138,7 +160,7 @@ class SettingsScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14),
                 child: Image.asset('assets/images/logo_512.png', width: 56, height: 56)),
             const SizedBox(height: 6),
-            const Text('مذكراتي • الإصدار 1.0.0', style: TextStyle(fontWeight: FontWeight.w700)),
+            const Text('مذكراتي', style: TextStyle(fontWeight: FontWeight.w700)),
             Text('إدارة المذكرات المدرسية', style: TextStyle(color: Theme.of(context).colorScheme.outline)),
           ]),
         ),
